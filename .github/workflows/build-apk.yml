@@ -30,10 +30,25 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
           sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Setup ImageMagick for App Icon
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+
       - name: Create Android WebView project
         run: |
           mkdir -p app/src/main/java/com/aungsoeoo/drawingbook
           mkdir -p app/src/main/res/values
+
+          if [ -f logo.png ]; then
+            for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+              dir="${d%%:*}"
+              sz="${d##*:}"
+              mkdir -p "app/src/main/res/mipmap-$dir"
+              convert logo.png -resize "${sz}x${sz}!" "app/src/main/res/mipmap-$dir/ic_launcher.png"
+            done
+            ICON_ATTR='android:icon="@mipmap/ic_launcher"'
+          else
+            ICON_ATTR=''
+          fi
 
           echo "sdk.dir=/usr/local/lib/android/sdk" > local.properties
 
@@ -71,8 +86,8 @@ jobs:
               applicationId 'com.aungsoeoo.drawingbook'
               minSdk 23
               targetSdk 34
-              versionCode 1
-              versionName '1.0.0'
+              versionCode 2
+              versionName '1.0.1'
             }
             buildTypes {
               release {
@@ -88,11 +103,12 @@ jobs:
           </resources>
           EOF
 
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          cat << EOF > app/src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
             <application
               android:label="@string/app_name"
+              $ICON_ATTR
               android:usesCleartextTraffic="true">
               <activity
                 android:name=".MainActivity"
@@ -111,10 +127,21 @@ jobs:
           package com.aungsoeoo.drawingbook;
 
           import android.app.Activity;
+          import android.content.ContentValues;
+          import android.net.Uri;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import android.widget.Toast;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
 
           public class MainActivity extends Activity {
             @Override
@@ -125,9 +152,44 @@ jobs:
               s.setJavaScriptEnabled(true);
               s.setDomStorageEnabled(true);
               s.setAllowFileAccess(true);
+              webView.addJavascriptInterface(new SaveBridge(), "AndroidBridge");
               webView.setWebViewClient(new WebViewClient());
               webView.loadUrl("https://coffeecrazy25270-sys.github.io/drawing-book/");
               setContentView(webView);
+            }
+
+            public class SaveBridge {
+              @JavascriptInterface
+              public void savePng(String base64Png, String filename) {
+                runOnUiThread(() -> {
+                  try {
+                    byte[] bytes = Base64.decode(base64Png, Base64.DEFAULT);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      ContentValues values = new ContentValues();
+                      values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+                      values.put(MediaStore.Downloads.MIME_TYPE, "image/png");
+                      values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                      Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                      if (uri != null) {
+                        try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                          os.write(bytes);
+                        }
+                        Toast.makeText(MainActivity.this, "Downloads ထဲ သိမ်းပြီးပါပြီ", Toast.LENGTH_SHORT).show();
+                        return;
+                      }
+                    }
+                    File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (!dir.exists()) dir.mkdirs();
+                    File outFile = new File(dir, filename);
+                    try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                      fos.write(bytes);
+                    }
+                    Toast.makeText(MainActivity.this, "Downloads ထဲ သိမ်းပြီးပါပြီ", Toast.LENGTH_SHORT).show();
+                  } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "သိမ်းမရပါ: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                  }
+                });
+              }
             }
           }
           EOF
