@@ -329,28 +329,55 @@
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height); pushHistory();
     };
 
-    document.getElementById('saveBtn').onclick = () => {
+    function downloadFallback(dataUrl, filename) {
+      const a = document.createElement('a');
+      a.download = filename;
+      a.href = dataUrl;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function exportMergedPng(callback) {
       const out = document.createElement('canvas');
-      out.width = canvas.width; out.height = canvas.height;
+      out.width = canvas.width;
+      out.height = canvas.height;
       const octx = out.getContext('2d');
-      octx.fillStyle = '#ffffff'; octx.fillRect(0, 0, out.width, out.height);
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, out.width, out.height);
       octx.drawImage(canvas, 0, 0);
-      if (selectedAnimal.svg) {
-        const blob = new Blob([selectedAnimal.svg], { type: 'image/svg+xml;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const img = new Image();
-        img.onload = () => {
-          const s = Math.min(out.width, out.height) * 0.72;
-          octx.drawImage(img, (out.width - s) / 2, (out.height - s) / 2, s, s);
-          URL.revokeObjectURL(url);
-          const a = document.createElement('a'); a.download = `drawing-${selectedAnimal.id}.png`;
-          a.href = out.toDataURL('image/png'); a.click();
-        };
-        img.src = url;
-      } else {
-        const a = document.createElement('a'); a.download = 'drawing-blank.png';
-        a.href = out.toDataURL('image/png'); a.click();
+
+      const finish = () => {
+        const dataUrl = out.toDataURL('image/png');
+        const filename = `drawing-${selectedAnimal.id}.png`;
+        callback(dataUrl, filename);
+      };
+
+      if (!selectedAnimal.svg) {
+        finish();
+        return;
       }
+
+      const svgData = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(selectedAnimal.svg);
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(out.width, out.height) * 0.72;
+        octx.drawImage(img, (out.width - s) / 2, (out.height - s) / 2, s, s);
+        finish();
+      };
+      img.onerror = () => finish();
+      img.src = svgData;
+    }
+
+    document.getElementById('saveBtn').onclick = () => {
+      exportMergedPng((dataUrl, filename) => {
+        if (window.AndroidBridge && typeof window.AndroidBridge.savePng === 'function') {
+          const base64 = dataUrl.split(',')[1] || '';
+          window.AndroidBridge.savePng(base64, filename);
+        } else {
+          downloadFallback(dataUrl, filename);
+        }
+      });
     };
 
     canvas.addEventListener('pointerdown', startDraw);
