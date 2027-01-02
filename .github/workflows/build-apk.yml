@@ -38,15 +38,25 @@ jobs:
           mkdir -p app/src/main/java/com/aungsoeoo/drawingbook
           mkdir -p app/src/main/res/values
 
+          LOGO_FILE=""
           if [ -f logo.png ]; then
+            LOGO_FILE="logo.png"
+          elif [ -f Logo.png ]; then
+            LOGO_FILE="Logo.png"
+          fi
+
+          if [ -n "$LOGO_FILE" ]; then
+            echo "Using logo file: $LOGO_FILE"
             for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
               dir="${d%%:*}"
               sz="${d##*:}"
               mkdir -p "app/src/main/res/mipmap-$dir"
-              convert logo.png -resize "${sz}x${sz}!" "app/src/main/res/mipmap-$dir/ic_launcher.png"
+              convert "$LOGO_FILE" -resize "${sz}x${sz}!" "app/src/main/res/mipmap-$dir/ic_launcher.png"
+              cp "app/src/main/res/mipmap-$dir/ic_launcher.png" "app/src/main/res/mipmap-$dir/ic_launcher_round.png"
             done
-            ICON_ATTR='android:icon="@mipmap/ic_launcher"'
+            ICON_ATTR='android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"'
           else
+            echo "No logo.png or Logo.png found in repo root"
             ICON_ATTR=''
           fi
 
@@ -86,8 +96,8 @@ jobs:
               applicationId 'com.aungsoeoo.drawingbook'
               minSdk 23
               targetSdk 34
-              versionCode 2
-              versionName '1.0.1'
+              versionCode 3
+              versionName '1.0.2'
             }
             buildTypes {
               release {
